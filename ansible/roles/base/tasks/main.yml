@@ -1,0 +1,82 @@
+---
+# 1. Обновляем систему и ставим утилиты для работы с сетями (Networks экспертиза)
+- name: Update apt cache and install networking tools
+  apt:
+    update_cache: yes
+    name:
+      - curl
+      - apt-transport-https
+      - ca-certificates
+      - iproute2
+      - tcpdump
+      - net-tools
+      - ufw
+    state: present
+
+# 2. Настройка модулей ядра Linux, необходимых для сетевого моста Kubernetes
+- name: Load kernel modules for Kubernetes networking
+  modprobe:
+    name: "{{ item }}"
+    state: present
+  loop:
+    - overlay
+    - br_netfilter
+
+- name: Persist kernel modules configuration
+  copy:
+    content: |
+      overlay
+      br_netfilter
+    dest: /etc/modules-load.d/k8s.conf
+
+# 3. Настройка sysctl для маршрутизации трафика (проверка на понимание сетей)
+- name: Set sysctl parameters for networking
+  sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-kubernetes-cri.conf
+    state: present
+    reload: yes
+  loop:
+    - { key: 'net.bridge.bridge-nf-call-iptables', value: '1' }
+    - { key: 'net.ipv4.ip_forward', value: '1' }
+    - { key: 'net.bridge.bridge-nf-call-ip6tables', value: '1' }
+
+# 4. Установка containerd (CRI для Kubernetes)
+- name: Install containerd
+  apt:
+    name: containerd
+    state: present
+
+- name: Create containerd directory
+  file:
+    path: /etc/containerd
+    state: directory
+
+- name: Configure containerd to use SystemdCgroup
+  shell: containerd config default > /etc/containerd/config.toml
+  args:
+    creates: /etc/containerd/config.toml
+
+- name: Enable SystemdCgroup in containerd config
+  replace:
+    path: /etc/containerd/config.toml
+    regexp: 'SystemdCgroup = false'
+    replace: 'SystemdCgroup = true'
+  notify: Restart containerd
+
+# 5. Настройка сетевой безопасности (Финтех-стандарт)
+- name: Configure UFW firewall rules
+  ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop:
+    - '22'   # SSH
+    - '80'   # HTTP (Nginx/HAProxy)
+    - '443'  # HTTPS
+    - '6443' # Kubernetes API Server
+
+- name: Enable UFW
+  ufw:
+    state: enabled

@@ -4,3 +4,4 @@
   become: yes
   roles:
     - base
+    - k8s

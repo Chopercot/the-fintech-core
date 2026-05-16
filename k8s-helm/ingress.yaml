@@ -1,0 +1,27 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: fintech-gateway
+  namespace: default
+  annotations:
+    kubernetes.io/ingress.class: "nginx"
+    # Финтех-настройки безопасности Nginx
+    nginx.ingress.kubernetes.io/ssl-redirect: "true" # Принудительный редирект на HTTPS
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m" # Ограничение размера загружаемых файлов (безопасность)
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "15"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+    # Защита от DDoS (Rate Limiting) — обязательный пункт в банках
+    nginx.ingress.kubernetes.io/limit-connections: "20"
+    nginx.ingress.kubernetes.io/limit-rps: "10"
+spec:
+  rules:
+  - host: "iam.fintech.local" # Наш тестовый домен для Keycloak
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: keycloak
+            port:
+              number: 8080 # Внутренний порт Keycloak

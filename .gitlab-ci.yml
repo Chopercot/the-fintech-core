@@ -1,0 +1,60 @@
+stages:
+  - lint
+  - infra
+  - deploy
+
+# Шаблон для экономии места (якорь), настраивает кэш для Terraform
+.terraform_setup:
+  image: hashicorp/terraform:light
+  before_script:
+    - cd terraform
+    - terraform init
+
+# === СТАДИЯ LINT (Проверка синтаксиса) ===
+lint:terraform:
+  extends: .terraform_setup
+  stage: lint
+  script:
+    - terraform validate
+
+lint:ansible:
+  image: python:3.10-slim
+  stage: lint
+  before_script:
+    - pip install ansible-lint ansible
+  script:
+    - ansible-lint ansible/site.yml
+
+# === СТАДИЯ INFRA (Создание ресурсов) ===
+terraform:apply:
+  extends: .terraform_setup
+  stage: infra
+  script:
+    - terraform apply -auto-approve
+  # Сохраняем tfstate как артефакт, чтобы передать его на следующую стадию
+  artifacts:
+    name: "terraform-state"
+    paths:
+      - terraform/terraform.tfstate
+    expire_in: 1 week
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+# === СТАДИЯ DEPLOY (Конфигурация и деплой софта) ===
+deploy:app:
+  image: alpine:3.18
+  stage: deploy
+  before_script:
+    # Устанавливаем необходимые инструменты в ранер
+    - apk add --no-cache openssh-client bash ansible helm kubectl
+    # Настраиваем SSH-ключ для подключения Ansible к созданной ВМ
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+  script:
+    # Запускаем наш Bash-скрипт автоматизации, который мы написали на прошлом шаге
+    - ./scripts/deploy.sh
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual # Финтех-стандарт: выкатка на прод только после аппрува инженера

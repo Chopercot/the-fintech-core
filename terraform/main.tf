@@ -52,6 +52,6 @@ resource "yandex_compute_instance" "k8s_node" {
 
   metadata = {
     # Автоматически прокидываем твой публичный SSH-ключ для доступа в Linux
-    ssh-keys = "ubuntu:${file("~/.ssh/id_rsa.pub")}"
+    ssh-keys = "ubuntu:${file(pathexpand("~/.ssh/id_rsa.pub"))}"
   }
 }
